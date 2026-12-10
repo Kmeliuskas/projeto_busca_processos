@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RadarConcursos — Monitor Ao Vivo de Processos Seletivos</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            slatebg: '#0b1120',
+            cardbg: '#111827',
+            borderdark: '#1f2937',
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body class="bg-slatebg text-slate-100 min-h-screen flex flex-col antialiased">
+  <!-- Barra Superior Ao Vivo -->
+  <header class="sticky top-0 z-40 border-b border-slate-800 bg-slatebg/95 backdrop-blur">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 text-xl">
+          📡
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold tracking-tight text-white">RadarConcursos</h1>
+            <span id="live-pill" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping-slow"></span>
+              AO VIVO
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">Monitor contínuo de Prefeituras, Bancos e Órgãos Públicos</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
+        <div class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center gap-2">
+          <span class="text-slate-400">Vagas:</span>
+          <strong id="stat-vacancies" class="text-white">0</strong>
+        </div>
+        <div class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center gap-2">
+          <span class="text-slate-400">Radares:</span>
+          <strong id="stat-radars" class="text-emerald-400">0</strong>
+        </div>
+        <div class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hidden md:flex items-center gap-2">
+          <span class="text-slate-400">Próx. varredura:</span>
+          <strong id="stat-next-scan" class="text-sky-400">--:--</strong>
+        </div>
+
+        <button id="btn-sound-toggle" type="button" title="Som dos alertas ao vivo" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-600 text-slate-300">
+          🔔 Som ON
+        </button>
+        <button id="btn-notify-perm" type="button" title="Ativar notificações do navegador" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-600 text-slate-300">
+          🖥️ Notificações
+        </button>
+        <button id="btn-scan-now" type="button" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-2 transition">
+          <span id="scan-icon">🔄</span>
+          <span id="scan-label">Verificar Agora</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Navegação Principal -->
+    <nav class="max-w-7xl mx-auto px-4 flex gap-1 overflow-x-auto border-t border-slate-800/70">
+      <button data-tab="vacancies" class="nav-tab active px-4 py-2.5 text-sm font-medium border-b-2 border-emerald-400 text-emerald-400 whitespace-nowrap">
+        🔍 Vagas & Busca Livre
+      </button>
+      <button data-tab="radars" class="nav-tab px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-white whitespace-nowrap">
+        🎯 Meus Radares
+      </button>
+      <button data-tab="alerts" class="nav-tab px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-white whitespace-nowrap flex items-center gap-1.5">
+        🚨 Alertas Ao Vivo
+        <span id="alerts-badge" class="hidden px-1.5 py-0.5 text-[11px] rounded-full bg-rose-500 text-white font-bold">0</span>
+      </button>
+      <button data-tab="settings" class="nav-tab px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-white whitespace-nowrap">
+        🤖 Robô Telegram & Config
+      </button>
+    </nav>
+  </header>
+
+  <!-- Banner de Alerta Ao Vivo -->
+  <div id="live-alert-banner" class="hidden max-w-7xl mx-auto w-full px-4 pt-3">
+    <div class="rounded-xl border border-emerald-500/50 bg-emerald-950/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+      <div class="flex items-center gap-3">
+        <span class="text-2xl">🚨</span>
+        <div>
+          <p id="live-banner-title" class="font-semibold text-emerald-200"></p>
+          <p id="live-banner-sub" class="text-xs text-emerald-300/80"></p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="live-banner-open" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Ver Vaga</button>
+        <button id="live-banner-close" type="button" class="px-2 py-1 text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Conteúdo Principal -->
+  <main class="max-w-7xl mx-auto w-full px-4 py-6 flex-1">
+    <!-- ABA 1: VAGAS & BUSCA LIVRE -->
+    <section id="tab-vacancies" class="tab-panel space-y-5">
+      <div class="rounded-2xl bg-cardbg border border-slate-800 p-4 space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+          <div class="md:col-span-5">
+            <label class="block text-xs text-slate-400 mb-1">Buscar qualquer vaga, cargo, prefeitura ou banco</label>
+            <input id="filter-q" type="text" placeholder="Ex: Analista de TI, Enfermeiro, Banco do Brasil, Campinas..."
+              class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div class="md:col-span-3">
+            <label class="block text-xs text-slate-400 mb-1">Alcance da Busca</label>
+            <select id="filter-scope" class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+              <option value="all">Todas as regiões (Brasil + Global)</option>
+              <option value="radius">Perto de mim / Raio em km</option>
+              <option value="states">Por Estado (UF)</option>
+              <option value="global">Mundo Todo (Global)</option>
+            </select>
+          </div>
+          <div class="md:col-span-2">
+            <label class="block text-xs text-slate-400 mb-1">Escolaridade</label>
+            <select id="filter-edu" class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+              <option value="">Todas</option>
+              <option value="fundamental">Fundamental</option>
+              <option value="medio">Médio</option>
+              <option value="tecnico">Técnico</option>
+              <option value="superior">Superior</option>
+            </select>
+          </div>
+          <div class="md:col-span-2">
+            <label class="block text-xs text-slate-400 mb-1">Status</label>
+            <select id="filter-status" class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+              <option value="active">Ativas (sem ignoradas)</option>
+              <option value="new">Novas</option>
+              <option value="favorite">Favoritas ⭐</option>
+              <option value="applied">Inscrito ✅</option>
+              <option value="ignored">Ignoradas 🚫</option>
+              <option value="all">Todas</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Painel condicional de Raio na Busca Livre -->
+        <div id="search-radius-box" class="hidden rounded-xl bg-slate-900/80 border border-slate-800 p-3 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+          <div class="md:col-span-5 relative">
+            <label class="block text-xs text-slate-400 mb-1">Cidade / Localização de referência</label>
+            <div class="flex gap-2">
+              <input id="search-place-input" type="text" placeholder="Digite sua cidade..." class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-sm text-white" />
+              <button id="btn-use-my-loc-search" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs whitespace-nowrap">📍 GPS</button>
+            </div>
+            <div id="search-place-results" class="hidden absolute z-30 left-0 right-0 mt-1 rounded-lg bg-slate-950 border border-slate-700 shadow-xl max-h-48 overflow-y-auto"></div>
+          </div>
+          <div class="md:col-span-4">
+            <label class="block text-xs text-slate-400 mb-1">Raio: <strong id="search-radius-val" class="text-emerald-400">50 km</strong></label>
+            <input id="search-radius-slider" type="range" min="10" max="1000" step="10" value="50" class="w-full accent-emerald-500" />
+          </div>
+          <div class="md:col-span-3 flex items-center gap-2 pb-1">
+            <input id="search-include-nat" type="checkbox" checked class="rounded accent-emerald-500 w-4 h-4" />
+            <label for="search-include-nat" class="text-xs text-slate-300">Incluir Nacionais e Estaduais</label>
+          </div>
+        </div>
+
+        <!-- Painel condicional de Estado na Busca Livre -->
+        <div id="search-state-box" class="hidden rounded-xl bg-slate-900/80 border border-slate-800 p-3 flex flex-wrap items-center gap-3">
+          <label class="text-xs text-slate-400">UF(s) separadas por vírgula (ex: SP,MG,RJ):</label>
+          <input id="search-uf-input" type="text" placeholder="SP" class="rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-sm text-white uppercase w-40" />
+          <label class="inline-flex items-center gap-2 text-xs text-slate-300">
+            <input id="search-state-include-nat" type="checkbox" checked class="accent-emerald-500" />
+            Incluir Nacionais
+          </label>
+        </div>
+
+        <!-- Chips de Categoria + Salário Mínimo -->
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div id="category-chips" class="flex flex-wrap gap-1.5">
+            <button data-cat="" class="cat-chip active px-3 py-1 rounded-full text-xs font-medium bg-emerald-600 text-white">Todas</button>
+            <button data-cat="Prefeitura" class="cat-chip px-3 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Prefeitura</button>
+            <button data-cat="Banco" class="cat-chip px-3 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Banco</button>
+            <button data-cat="Federal" class="cat-chip px-3 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Federal</button>
+            <button data-cat="Estadual" class="cat-chip px-3 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Estadual</button>
+            <button data-cat="Tribunal" class="cat-chip px-3 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Tribunal</button>
+            <button data-cat="Educação" class="cat-chip px-3 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Educação</button>
+            <button data-cat="Saúde" class="cat-chip px-3 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Saúde</button>
+            <button data-cat="Segurança" class="cat-chip px-3 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Segurança</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="text-xs text-slate-400">Salário mín. (R$):</label>
+            <input id="filter-min-salary" type="number" min="0" step="500" placeholder="0" class="w-28 rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 text-xs text-white" />
+            <select id="filter-source" class="rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 text-xs text-white">
+              <option value="">Todas as fontes</option>
+              <option value="pci_concursos">PCI Concursos</option>
+              <option value="concursos_brasil">Concursos no Brasil</option>
+              <option value="querido_diario">Querido Diário</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Resultado e Paginação -->
+      <div class="flex items-center justify-between text-xs text-slate-400">
+        <span id="vacancies-count-label">Carregando vagas...</span>
+        <div class="flex items-center gap-2">
+          <button id="btn-prev-page" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40">← Anterior</button>
+          <span id="page-indicator">Página 1</span>
+          <button id="btn-next-page" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40">Próxima →</button>
+        </div>
+      </div>
+
+      <div id="vacancies-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- ABA 2: MEUS RADARES -->
+    <section id="tab-radars" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Formulário + Mapa -->
+      <div class="lg:col-span-7 rounded-2xl bg-cardbg border border-slate-800 p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 id="radar-form-title" class="text-base font-bold text-white">🎯 Criar Novo Radar de Monitoramento</h2>
+          <button id="btn-radar-reset" type="button" class="hidden text-xs text-slate-400 hover:text-white underline">Cancelar edição</button>
+        </div>
+
+        <form id="radar-form" class="space-y-4">
+          <input type="hidden" id="radar-id" value="" />
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Nome do Radar *</label>
+              <input id="radar-name" type="text" required placeholder="Ex: Prefeituras e Bancos na minha região"
+                class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Palavras-chave (separadas por vírgula; vazio = qualquer vaga)</label>
+              <input id="radar-keywords" type="text" placeholder="Ex: analista, ti, administrativo, enfermeiro"
+                class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1.5">Categorias monitoradas (nenhuma marcada = todas)</label>
+            <div id="radar-categories" class="flex flex-wrap gap-2 text-xs">
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" value="Prefeitura" class="accent-emerald-500" /> Prefeitura</label>
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" value="Banco" class="accent-emerald-500" /> Banco</label>
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" value="Federal" class="accent-emerald-500" /> Federal</label>
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" value="Estadual" class="accent-emerald-500" /> Estadual</label>
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" value="Tribunal" class="accent-emerald-500" /> Tribunal</label>
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" value="Educação" class="accent-emerald-500" /> Educação</label>
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" value="Saúde" class="accent-emerald-500" /> Saúde</label>
+              <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"><input type="checkbox" value="Segurança" class="accent-emerald-500" /> Segurança</label>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1.5">Escolaridade (vazio = todas)</label>
+              <div id="radar-education" class="flex flex-wrap gap-2 text-xs">
+                <label class="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-700"><input type="checkbox" value="fundamental" class="accent-emerald-500" /> Fundamental</label>
+                <label class="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-700"><input type="checkbox" value="medio" class="accent-emerald-500" /> Médio</label>
+                <label class="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-700"><input type="checkbox" value="tecnico" class="accent-emerald-500" /> Técnico</label>
+                <label class="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-700"><input type="checkbox" value="superior" class="accent-emerald-500" /> Superior</label>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Salário Mínimo (R$)</label>
+              <input id="radar-min-salary" type="number" min="0" step="500" placeholder="Qualquer salário"
+                class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white" />
+            </div>
+          </div>
+
+          <!-- Modo de Alcance -->
+          <div class="space-y-3 pt-1">
+            <label class="block text-xs text-slate-400">Modo de Alcance Geográfico</label>
+            <div class="grid grid-cols-3 gap-2 text-xs font-semibold">
+              <button type="button" data-scope="radius" class="radar-scope-btn active py-2 rounded-xl border border-emerald-500 bg-emerald-500/15 text-emerald-300">📍 Raio no Mapa</button>
+              <button type="button" data-scope="states" class="radar-scope-btn py-2 rounded-xl border border-slate-700 bg-slate-900 text-slate-300">🗺️ Estados / Nacional</button>
+              <button type="button" data-scope="global" class="radar-scope-btn py-2 rounded-xl border border-slate-700 bg-slate-900 text-slate-300">🌍 Mundo Todo</button>
+            </div>
+
+            <!-- Opções de Raio + Mapa -->
+            <div id="radar-radius-panel" class="space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                <div class="sm:col-span-7 relative">
+                  <label class="block text-xs text-slate-400 mb-1">Cidade ou ponto central (ou clique no mapa)</label>
+                  <div class="flex gap-2">
+                    <input id="radar-place-input" type="text" placeholder="Buscar cidade (ex: Campinas, São Paulo...)" class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white" />
+                    <button id="btn-radar-gps" type="button" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs whitespace-nowrap">📍 GPS</button>
+                  </div>
+                  <div id="radar-place-results" class="hidden absolute z-30 left-0 right-0 mt-1 rounded-lg bg-slate-950 border border-slate-700 shadow-xl max-h-48 overflow-y-auto"></div>
+                </div>
+                <div class="sm:col-span-5">
+                  <label class="block text-xs text-slate-400 mb-1">Raio de cobertura: <strong id="radar-radius-val" class="text-emerald-400">50 km</strong></label>
+                  <input id="radar-radius-slider" type="range" min="10" max="1000" step="10" value="50" class="w-full accent-emerald-500" />
+                </div>
+              </div>
+
+              <div id="radar-map" class="h-64 rounded-xl border border-slate-700 z-10"></div>
+
+              <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input id="radar-include-nat" type="checkbox" checked class="accent-emerald-500 w-4 h-4" />
+                Incluir concursos <strong>Nacionais e do meu Estado</strong> automaticamente além do raio local
+              </label>
+            </div>
+
+            <!-- Opções de Estados -->
+            <div id="radar-states-panel" class="hidden space-y-2 rounded-xl bg-slate-900/70 border border-slate-800 p-3">
+              <label class="block text-xs text-slate-400">Selecione as UFs desejadas (ex: SP, MG, DF):</label>
+              <input id="radar-target-states" type="text" placeholder="SP, RJ, MG" class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white uppercase" />
+              <label class="inline-flex items-center gap-2 text-xs text-slate-300">
+                <input id="radar-states-include-nat" type="checkbox" checked class="accent-emerald-500" />
+                Incluir concursos de abrangência Nacional
+              </label>
+            </div>
+
+            <!-- Aviso Global -->
+            <div id="radar-global-panel" class="hidden rounded-xl bg-sky-950/30 border border-sky-700/40 p-3 text-xs text-sky-200">
+              🌍 Modo <strong>Mundo Todo</strong>: este Radar aceitará vagas correspondentes em qualquer cidade, estado ou país coletado pelos conectores.
+            </div>
+          </div>
+
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition">
+            💾 Salvar e Ativar Radar
+          </button>
+        </form>
+      </div>
+
+      <!-- Lista de Radares -->
+      <div class="lg:col-span-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-white">Radares Configurados</h2>
+          <span class="text-xs text-slate-400">Monitoramento automático</span>
+        </div>
+        <div id="radars-list" class="space-y-3"></div>
+      </div>
+    </section>
+
+    <!-- ABA 3: ALERTAS AO VIVO -->
+    <section id="tab-alerts" class="tab-panel hidden space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-bold text-white">🚨 Linha do Tempo de Alertas</h2>
+          <p class="text-xs text-slate-400">Sempre que uma nova vaga corresponder a um Radar ativo, aparece aqui ao vivo e vai para o Telegram.</p>
+        </div>
+        <button id="btn-refresh-alerts" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">Atualizar</button>
+      </div>
+      <div id="alerts-list" class="space-y-2.5"></div>
+    </section>
+
+    <!-- ABA 4: ROBÔ TELEGRAM & CONFIGURAÇÕES -->
+    <section id="tab-settings" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7 rounded-2xl bg-cardbg border border-slate-800 p-5 space-y-5">
+        <div>
+          <h2 class="text-base font-bold text-white">🤖 Configurar Robô do Telegram</h2>
+          <p class="text-xs text-slate-400 mt-1">Receba notificações instantâneas com ficha completa da vaga e use comandos como <code>/buscar</code>, <code>/radares</code> e <code>/recentes</code>.</p>
+        </div>
+
+        <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5 text-xs text-slate-300 space-y-1.5">
+          <p class="font-semibold text-emerald-400">Passo a passo rápido (1 minuto):</p>
+          <p>1. Abra o Telegram, procure por <strong>@BotFather</strong> e envie <code>/newbot</code> para pegar seu <strong>Bot Token</strong>.</p>
+          <p>2. Cole o Token abaixo, salve e envie <code>/start</code> para o seu novo bot no Telegram.</p>
+          <p>3. O próprio robô vai responder na hora com o seu <strong>Chat ID</strong> — cole aqui e clique em <strong>Testar Robô</strong>!</p>
+        </div>
+
+        <form id="settings-form" class="space-y-4">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Telegram Bot Token</label>
+            <input id="cfg-tg-token" type="text" placeholder="Ex: 123456789:AAF..." class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white" />
+            <p id="cfg-tg-status" class="text-xs text-slate-400 mt-1"></p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Telegram Chat ID</label>
+              <input id="cfg-tg-chat" type="text" placeholder="Ex: 987654321" class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Intervalo de Varredura (minutos)</label>
+              <input id="cfg-interval" type="number" min="1" max="1440" value="15" class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white" />
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <label class="block text-xs text-slate-400">Fontes de Dados (Conectores)</label>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <label class="flex items-center gap-2 p-2.5 rounded-xl bg-slate-900 border border-slate-700 cursor-pointer">
+                <input id="cfg-pci" type="checkbox" class="accent-emerald-500" /> PCI Concursos
+              </label>
+              <label class="flex items-center gap-2 p-2.5 rounded-xl bg-slate-900 border border-slate-700 cursor-pointer">
+                <input id="cfg-cb" type="checkbox" class="accent-emerald-500" /> Concursos no Brasil
+              </label>
+              <label class="flex items-center gap-2 p-2.5 rounded-xl bg-slate-900 border border-slate-700 cursor-pointer">
+                <input id="cfg-qd" type="checkbox" class="accent-emerald-500" /> Querido Diário
+              </label>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-3 pt-1">
+            <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold">💾 Salvar Configurações</button>
+            <button id="btn-test-telegram" type="button" class="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold">✈️ Testar Robô</button>
+          </div>
+          <p id="cfg-feedback" class="text-xs"></p>
+        </form>
+      </div>
+
+      <!-- Status dos Conectores e Histórico -->
+      <div class="lg:col-span-5 space-y-4">
+        <div class="rounded-2xl bg-cardbg border border-slate-800 p-5 space-y-3">
+          <h3 class="text-sm font-bold text-white">🔌 Conectores de Fontes</h3>
+          <div id="connectors-status-list" class="space-y-2 text-xs"></div>
+        </div>
+
+        <div class="rounded-2xl bg-cardbg border border-slate-800 p-5 space-y-3">
+          <h3 class="text-sm font-bold text-white">🕒 Últimas Varreduras</h3>
+          <div id="scan-history-list" class="space-y-2 text-xs"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Detalhes da Vaga -->
+  <div id="vacancy-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-cardbg border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <span id="modal-cat" class="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 mb-2"></span>
+          <h3 id="modal-title" class="text-lg font-bold text-white"></h3>
+          <p id="modal-org" class="text-sm text-slate-400"></p>
+        </div>
+        <button id="modal-close" type="button" class="text-slate-400 hover:text-white text-xl">✕</button>
+      </div>
+      <div id="modal-meta" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs"></div>
+      <div class="rounded-xl bg-slate-900 border border-slate-800 p-3.5 text-sm text-slate-300 leading-relaxed" id="modal-summary"></div>
+      <div id="modal-radars" class="flex flex-wrap gap-1.5"></div>
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+        <div class="flex gap-2">
+          <button data-modal-status="favorite" class="modal-status-btn px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 text-xs font-semibold">⭐ Favoritar</button>
+          <button data-modal-status="applied" class="modal-status-btn px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 text-xs font-semibold">✅ Inscrito</button>
+          <button data-modal-status="ignored" class="modal-status-btn px-3 py-1.5 rounded-lg bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 text-xs font-semibold">🚫 Ignorar</button>
+        </div>
+        <div class="flex gap-2">
+          <a id="modal-edital-link" href="#" target="_blank" rel="noopener" class="hidden px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">📄 Abrir Edital</a>
+          <a id="modal-ext-link" href="#" target="_blank" rel="noopener" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">🔗 Ver Página Oficial</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
